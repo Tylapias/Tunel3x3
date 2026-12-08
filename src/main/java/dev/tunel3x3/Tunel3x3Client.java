@@ -151,3 +151,34 @@ public class Tunel3x3Client implements ClientModInitializer {
         mc.gui.setOverlayMessage(Component.literal(texto), false);
     }
 }
+    private static void avisar(Minecraft mc, String texto) {
+        Component msg = Component.literal(texto);
+        // Tenta os nomes possíveis do método de mensagem, já que ele mudou na 26.3.
+        if (tentar(mc.player, "displayClientMessage", msg, true)) return;
+        if (tentar(mc.player, "sendOverlayMessage", msg)) return;
+        if (tentar(mc.gui, "setOverlayMessage", msg, false)) return;
+        if (tentar(mc.player, "sendSystemMessage", msg)) return;
+        System.out.println("[Tunel3x3] " + texto);
+    }
+
+    private static boolean tentar(Object alvo, String nome, Object... args) {
+        if (alvo == null) return false;
+        for (java.lang.reflect.Method m : alvo.getClass().getMethods()) {
+            if (!m.getName().equals(nome) || m.getParameterCount() != args.length) continue;
+            Class<?>[] tipos = m.getParameterTypes();
+            boolean ok = true;
+            for (int i = 0; i < args.length; i++) {
+                Class<?> t = tipos[i] == boolean.class ? Boolean.class : tipos[i];
+                if (!t.isInstance(args[i])) { ok = false; break; }
+            }
+            if (!ok) continue;
+            try {
+                m.invoke(alvo, args);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return false;
+    }
+}
