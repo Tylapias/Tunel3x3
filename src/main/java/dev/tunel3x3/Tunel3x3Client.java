@@ -3,7 +3,6 @@ package dev.tunel3x3;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -16,7 +15,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -44,8 +42,8 @@ public class Tunel3x3Client implements ClientModInitializer {
     public void onInitializeClient() {
         KeyMapping.Category categoria =
                 KeyMapping.Category.register(Identifier.fromNamespaceAndPath("tunel3x3", "main"));
-        tecla = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.tunel3x3.alternar", InputConstants.Type.KEYSYM, InputConstants.KEY_G, categoria));
+        tecla = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.tunel3x3.alternar", InputConstants.KEY_G, categoria));
 
         ClientTickEvents.END_CLIENT_TICK.register(Tunel3x3Client::aCadaTick);
         ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, state) -> aoQuebrarBloco(pos));
@@ -77,7 +75,7 @@ public class Tunel3x3Client implements ClientModInitializer {
             }
         }
         // Quebra de cima pra baixo.
-        blocos.sort(Comparator.comparingInt(BlockPos::getY).reversed());
+        blocos.sort((p1, p2) -> Long.compare(p2.getY(), p1.getY()));
         fila.addAll(blocos);
     }
 
@@ -94,7 +92,7 @@ public class Tunel3x3Client implements ClientModInitializer {
             limpar();
             return;
         }
-        if (!estaMinerando() || mc.screen != null) return;
+        if (!estaMinerando()) return;
 
         ItemStack ferramenta = player.getMainHandItem();
         if (ferramenta.isDamageableItem()
@@ -125,7 +123,6 @@ public class Tunel3x3Client implements ClientModInitializer {
         quebrandoPeloMod = true;
         try {
             mc.gameMode.continueDestroyBlock(alvoAtual, faceAtual);
-            player.swing(InteractionHand.MAIN_HAND);
         } finally {
             quebrandoPeloMod = false;
         }
@@ -151,8 +148,6 @@ public class Tunel3x3Client implements ClientModInitializer {
     }
 
     private static void avisar(Minecraft mc, String texto) {
-        if (mc.player != null) {
-            mc.player.displayClientMessage(Component.literal(texto), true);
-        }
+        mc.gui.setOverlayMessage(Component.literal(texto), false);
     }
 }
