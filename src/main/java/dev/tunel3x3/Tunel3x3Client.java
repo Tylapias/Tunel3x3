@@ -148,10 +148,6 @@ public class Tunel3x3Client implements ClientModInitializer {
     }
 
     private static void avisar(Minecraft mc, String texto) {
-        mc.gui.setOverlayMessage(Component.literal(texto), false);
-    }
-}
-    private static void avisar(Minecraft mc, String texto) {
         Component msg = Component.literal(texto);
         // Tenta os nomes possíveis do método de mensagem, já que ele mudou na 26.3.
         if (tentar(mc.player, "displayClientMessage", msg, true)) return;
