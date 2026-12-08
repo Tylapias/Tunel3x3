@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "tunel3x3",
+  "version": "${version}",
+  "name": "Túnel 3x3",
+  "description": "Cava em 3x3 pelo cliente: quebre um bloco e os 8 ao redor são quebrados um a um, como se você segurasse o clique.",
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.tunel3x3.Tunel3x3Client"]
+  },
+  "mixins": ["tunel3x3.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
