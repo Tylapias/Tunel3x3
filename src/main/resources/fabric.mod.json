@@ -3,11 +3,15 @@
   "id": "tunel3x3",
   "version": "${version}",
   "name": "Túnel 3x3",
-  "description": "Cava em 3x3 e constrói linhas, paredes e chãos pelo cliente.",
+  "description": "Cava em 3x3, constrói e demole formas pelo cliente.",
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
-    "client": ["dev.tunel3x3.Tunel3x3Client", "dev.tunel3x3.Construcao"]
+    "client": [
+      "dev.tunel3x3.Tunel3x3Client",
+      "dev.tunel3x3.Construcao",
+      "dev.tunel3x3.Demolicao"
+    ]
   },
   "mixins": ["tunel3x3.mixins.json"],
   "depends": {
