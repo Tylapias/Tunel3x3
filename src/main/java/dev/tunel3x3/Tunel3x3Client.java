@@ -42,7 +42,7 @@ public class Tunel3x3Client implements ClientModInitializer {
     /** O servidor vanilla aceita a quebra a partir de 70% do progresso; usamos 78% de margem. */
     private static final float PROGRESSO_ATALHO = 0.78F;
     /** Quantos blocos "instantâneos" dá pra quebrar no mesmo tick. */
-    private static final int MAX_POR_TICK = 3;
+    private static final int MAX_POR_TICK = 25;
 
     public static boolean estaMinerando() {
         return alvoAtual != null || !fila.isEmpty();
