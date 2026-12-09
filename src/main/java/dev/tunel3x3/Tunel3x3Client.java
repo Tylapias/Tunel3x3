@@ -26,16 +26,30 @@ public class Tunel3x3Client implements ClientModInitializer {
     private static boolean ativo = false;
     private static final ArrayDeque<BlockPos> fila = new ArrayDeque<>();
     private static BlockPos alvoAtual = null;
-    private static Direction faceAtual = Direction.UP;
     private static boolean quebrandoPeloMod = false;
+    private static boolean avisarFim = false;
     private static int ticksNoAlvo = 0;
+    private static int ticksSemAlcance = 0;
     private static KeyMapping tecla;
 
-    /** Tempo máximo (em ticks) tentando quebrar um bloco antes de pular: 30 s. */
+    /** Tempo máximo tentando quebrar um bloco antes de pular: 30 s. */
     private static final int LIMITE_TICKS = 20 * 30;
+    /** Tempo máximo esperando você chegar perto dos blocos restantes: 15 s. */
+    private static final int LIMITE_ESPERA = 20 * 15;
 
     public static boolean estaMinerando() {
         return alvoAtual != null || !fila.isEmpty();
+    }
+
+    /** Usado pela demolição: manda quebrar uma lista de blocos. */
+    public static void quebrar(List<BlockPos> blocos) {
+        limpar();
+        fila.addAll(blocos);
+        avisarFim = true;
+    }
+
+    public static void cancelar() {
+        limpar();
     }
 
     @Override
@@ -59,7 +73,6 @@ public class Tunel3x3Client implements ClientModInitializer {
 
         // Direção para onde você está olhando define o "plano" do 3x3.
         Direction olhar = Direction.orderedByNearest(player)[0];
-        faceAtual = olhar.getOpposite();
         Direction.Axis eixo = olhar.getAxis();
 
         List<BlockPos> blocos = new ArrayList<>();
@@ -98,42 +111,75 @@ public class Tunel3x3Client implements ClientModInitializer {
         if (ferramenta.isDamageableItem()
                 && ferramenta.getMaxDamage() - ferramenta.getDamageValue() <= 2) {
             limpar();
-            avisar(mc, "Túnel 3x3: parei pra sua ferramenta não quebrar");
+            avisar(mc, "Parei pra sua ferramenta não quebrar");
             return;
         }
 
         if (alvoAtual == null) {
-            while (!fila.isEmpty()) {
+            int n = fila.size();
+            for (int i = 0; i < n; i++) {
                 BlockPos p = fila.poll();
-                if (podeQuebrar(player, level, p)) {
-                    alvoAtual = p;
-                    ticksNoAlvo = 0;
-                    break;
+                if (!quebravel(level, p)) continue;
+                if (!dentroDoAlcance(player, p)) {
+                    fila.addLast(p);
+                    continue;
                 }
+                alvoAtual = p;
+                ticksNoAlvo = 0;
+                ticksSemAlcance = 0;
+                break;
             }
-            if (alvoAtual == null) return;
+            if (alvoAtual == null) {
+                if (fila.isEmpty()) {
+                    terminar(mc);
+                } else if (++ticksSemAlcance > LIMITE_ESPERA) {
+                    limpar();
+                    avisar(mc, "Parei: os blocos que faltam estão longe. Chegue mais perto.");
+                }
+                return;
+            }
         }
 
-        if (level.getBlockState(alvoAtual).isAir() || ++ticksNoAlvo > LIMITE_TICKS
-                || !dentroDoAlcance(player, alvoAtual)) {
-            alvoAtual = null; // quebrou (ou desisti); o próximo começa no tick seguinte
+        if (!quebravel(level, alvoAtual)) { // já quebrou
+            alvoAtual = null;
+            if (fila.isEmpty()) terminar(mc);
+            return;
+        }
+        if (++ticksNoAlvo > LIMITE_TICKS) { // travou, pula este
+            alvoAtual = null;
+            return;
+        }
+        if (!dentroDoAlcance(player, alvoAtual)) { // você se afastou
+            fila.addLast(alvoAtual);
+            alvoAtual = null;
             return;
         }
 
+        // Face do bloco virada pra você.
+        Vec3 v = player.getEyePosition().subtract(Vec3.atCenterOf(alvoAtual));
+        Direction face = Direction.getApproximateNearest(v.x, v.y, v.z);
+
         quebrandoPeloMod = true;
         try {
-            mc.gameMode.continueDestroyBlock(alvoAtual, faceAtual);
+            mc.gameMode.continueDestroyBlock(alvoAtual, face);
         } finally {
             quebrandoPeloMod = false;
         }
     }
 
-    private static boolean podeQuebrar(LocalPlayer player, Level level, BlockPos p) {
+    private static void terminar(Minecraft mc) {
+        if (avisarFim) avisar(mc, "Quebra concluída!");
+        avisarFim = false;
+    }
+
+    /** Dá pra quebrar? (não é ar, líquido, bedrock nem bloco com inventário) */
+    private static boolean quebravel(Level level, BlockPos p) {
         BlockState s = level.getBlockState(p);
         if (s.isAir()) return false;
         if (s.getBlock() instanceof LiquidBlock) return false;
-        if (s.getDestroySpeed(level, p) < 0) return false; // bedrock e afins
-        return dentroDoAlcance(player, p);
+        if (s.getDestroySpeed(level, p) < 0) return false;
+        if (level.getBlockEntity(p) != null) return false; // baús, fornalhas, etc.
+        return true;
     }
 
     private static boolean dentroDoAlcance(LocalPlayer player, BlockPos p) {
@@ -145,9 +191,11 @@ public class Tunel3x3Client implements ClientModInitializer {
         fila.clear();
         alvoAtual = null;
         ticksNoAlvo = 0;
+        ticksSemAlcance = 0;
+        avisarFim = false;
     }
 
-    private static void avisar(Minecraft mc, String texto) {
+    public static void avisar(Minecraft mc, String texto) {
         Component msg = Component.literal(texto);
         // Tenta os nomes possíveis do método de mensagem, já que ele mudou na 26.3.
         if (tentar(mc.player, "displayClientMessage", msg, true)) return;
