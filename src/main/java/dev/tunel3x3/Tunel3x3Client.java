@@ -1,6 +1,7 @@
 package dev.tunel3x3;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.tunel3x3.mixin.GameModeAccessor;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,7 @@ import net.minecraft.world.phys.Vec3;
 public class Tunel3x3Client implements ClientModInitializer {
 
     private static boolean ativo = false;
+    private static int raio = 1; // 1 = 3x3, 2 = 5x5
     private static final ArrayDeque<BlockPos> fila = new ArrayDeque<>();
     private static BlockPos alvoAtual = null;
     private static boolean quebrandoPeloMod = false;
@@ -31,11 +33,16 @@ public class Tunel3x3Client implements ClientModInitializer {
     private static int ticksNoAlvo = 0;
     private static int ticksSemAlcance = 0;
     private static KeyMapping tecla;
+    private static KeyMapping teclaTamanho;
 
     /** Tempo máximo tentando quebrar um bloco antes de pular: 30 s. */
     private static final int LIMITE_TICKS = 20 * 30;
     /** Tempo máximo esperando você chegar perto dos blocos restantes: 15 s. */
     private static final int LIMITE_ESPERA = 20 * 15;
+    /** O servidor vanilla aceita a quebra a partir de 70% do progresso; usamos 78% de margem. */
+    private static final float PROGRESSO_ATALHO = 0.78F;
+    /** Quantos blocos "instantâneos" dá pra quebrar no mesmo tick. */
+    private static final int MAX_POR_TICK = 3;
 
     public static boolean estaMinerando() {
         return alvoAtual != null || !fila.isEmpty();
@@ -58,6 +65,8 @@ public class Tunel3x3Client implements ClientModInitializer {
                 KeyMapping.Category.register(Identifier.fromNamespaceAndPath("tunel3x3", "main"));
         tecla = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.tunel3x3.alternar", InputConstants.KEY_G, categoria));
+        teclaTamanho = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.tunel3x3.tamanho", InputConstants.KEY_H, categoria));
 
         ClientTickEvents.END_CLIENT_TICK.register(Tunel3x3Client::aCadaTick);
         ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, state) -> aoQuebrarBloco(pos));
@@ -71,16 +80,15 @@ public class Tunel3x3Client implements ClientModInitializer {
         LocalPlayer player = mc.player;
         if (player == null) return;
 
-        // Direção para onde você está olhando define o "plano" do 3x3.
         Direction olhar = Direction.orderedByNearest(player)[0];
         Direction.Axis eixo = olhar.getAxis();
 
         List<BlockPos> blocos = new ArrayList<>();
-        for (int a = -1; a <= 1; a++) {
-            for (int b = -1; b <= 1; b++) {
+        for (int a = -raio; a <= raio; a++) {
+            for (int b = -raio; b <= raio; b++) {
                 if (a == 0 && b == 0) continue;
                 BlockPos p = switch (eixo) {
-                    case Y -> centro.offset(a, 0, b); // olhando pra cima/baixo: 3x3 no chão
+                    case Y -> centro.offset(a, 0, b); // olhando pra cima/baixo
                     case X -> centro.offset(0, a, b); // olhando leste/oeste
                     case Z -> centro.offset(a, b, 0); // olhando norte/sul
                 };
@@ -96,7 +104,11 @@ public class Tunel3x3Client implements ClientModInitializer {
         while (tecla.consumeClick()) {
             ativo = !ativo;
             limpar();
-            avisar(mc, ativo ? "Túnel 3x3: LIGADO" : "Túnel 3x3: DESLIGADO");
+            avisar(mc, ativo ? "Túnel: LIGADO (" + nomeTamanho() + ")" : "Túnel: DESLIGADO");
+        }
+        while (teclaTamanho.consumeClick()) {
+            raio = (raio == 1) ? 2 : 1;
+            avisar(mc, "Tamanho do túnel: " + nomeTamanho());
         }
 
         LocalPlayer player = mc.player;
@@ -114,6 +126,19 @@ public class Tunel3x3Client implements ClientModInitializer {
             avisar(mc, "Parei pra sua ferramenta não quebrar");
             return;
         }
+
+        for (int i = 0; i < MAX_POR_TICK; i++) {
+            if (!trabalharUmaVez(mc, player, level)) break;
+        }
+    }
+
+    private static String nomeTamanho() {
+        return raio == 1 ? "3x3" : "5x5";
+    }
+
+    /** Devolve true se terminou um bloco e dá pra tentar o próximo no mesmo tick. */
+    private static boolean trabalharUmaVez(Minecraft mc, LocalPlayer player, Level level) {
+        if (!estaMinerando()) return false;
 
         if (alvoAtual == null) {
             int n = fila.size();
@@ -136,23 +161,23 @@ public class Tunel3x3Client implements ClientModInitializer {
                     limpar();
                     avisar(mc, "Parei: os blocos que faltam estão longe. Chegue mais perto.");
                 }
-                return;
+                return false;
             }
         }
 
         if (!quebravel(level, alvoAtual)) { // já quebrou
             alvoAtual = null;
             if (fila.isEmpty()) terminar(mc);
-            return;
+            return true;
         }
         if (++ticksNoAlvo > LIMITE_TICKS) { // travou, pula este
             alvoAtual = null;
-            return;
+            return false;
         }
         if (!dentroDoAlcance(player, alvoAtual)) { // você se afastou
             fila.addLast(alvoAtual);
             alvoAtual = null;
-            return;
+            return false;
         }
 
         // Face do bloco virada pra você.
@@ -161,10 +186,29 @@ public class Tunel3x3Client implements ClientModInitializer {
 
         quebrandoPeloMod = true;
         try {
+            GameModeAccessor acc = (GameModeAccessor) mc.gameMode;
+            acc.setDestroyDelay(0);
             mc.gameMode.continueDestroyBlock(alvoAtual, face);
+
+            // Atalho: o servidor aceita a quebra a partir de 70%, então encerramos aos 78%.
+            if (quebravel(level, alvoAtual)) {
+                float progresso = acc.getDestroyProgress();
+                if (progresso >= PROGRESSO_ATALHO && progresso < 1.0F) {
+                    acc.setDestroyProgress(1.0F);
+                    mc.gameMode.continueDestroyBlock(alvoAtual, face);
+                }
+            }
+            acc.setDestroyDelay(0);
         } finally {
             quebrandoPeloMod = false;
         }
+
+        if (!quebravel(level, alvoAtual)) { // quebrou agora
+            alvoAtual = null;
+            if (fila.isEmpty()) terminar(mc);
+            return true;
+        }
+        return false;
     }
 
     private static void terminar(Minecraft mc) {
