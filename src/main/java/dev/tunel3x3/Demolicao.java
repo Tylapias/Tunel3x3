@@ -10,6 +10,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
@@ -18,11 +19,10 @@ import net.minecraft.world.phys.Vec3;
 
 public class Demolicao implements ClientModInitializer {
 
-    private static BlockPos canto1 = null;
     private static KeyMapping tecla;
 
-    private static final int MAX_LADO = 64;
-    private static final int MAX_BLOCOS = 4096;
+    /** Metade do lado: 2 = quadrado 5x5. */
+    private static final int RAIO = 2;
 
     @Override
     public void onInitializeClient() {
@@ -47,47 +47,29 @@ public class Demolicao implements ClientModInitializer {
         // Apertar X enquanto está quebrando cancela.
         if (Tunel3x3Client.estaMinerando()) {
             Tunel3x3Client.cancelar();
-            canto1 = null;
             Tunel3x3Client.avisar(mc, "Quebra cancelada");
             return;
         }
 
-        BlockPos alvo = mirado(mc);
-        if (alvo == null) {
+        BlockPos centro = mirado(mc);
+        if (centro == null) {
             Tunel3x3Client.avisar(mc, "Mire num bloco e aperte X");
             return;
         }
 
-        if (canto1 == null) {
-            canto1 = alvo;
-            Tunel3x3Client.avisar(mc, "Canto 1 marcado. Mire no canto oposto e aperte X.");
-            return;
-        }
-
-        BlockPos a = canto1;
-        canto1 = null;
-
-        int minX = Math.min(a.getX(), alvo.getX()), maxX = Math.max(a.getX(), alvo.getX());
-        int minY = Math.min(a.getY(), alvo.getY()), maxY = Math.max(a.getY(), alvo.getY());
-        int minZ = Math.min(a.getZ(), alvo.getZ()), maxZ = Math.max(a.getZ(), alvo.getZ());
-
-        if (maxX - minX + 1 > MAX_LADO || maxY - minY + 1 > MAX_LADO || maxZ - minZ + 1 > MAX_LADO) {
-            Tunel3x3Client.avisar(mc, "Grande demais! Máximo de " + MAX_LADO + " blocos por lado.");
-            return;
-        }
-        long total = (long) (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
-        if (total > MAX_BLOCOS) {
-            Tunel3x3Client.avisar(mc, "Grande demais! Máximo de " + MAX_BLOCOS + " blocos de uma vez.");
-            return;
-        }
+        // O plano do 5x5 fica de frente pra onde você está olhando.
+        Direction olhar = Direction.orderedByNearest(player)[0];
+        Direction.Axis eixo = olhar.getAxis();
 
         List<BlockPos> blocos = new ArrayList<>();
-        for (int x = minX; x <= maxX; x++) {
-            for (int y = minY; y <= maxY; y++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    BlockPos p = new BlockPos(x, y, z);
-                    if (!level.getBlockState(p).isAir()) blocos.add(p);
-                }
+        for (int a = -RAIO; a <= RAIO; a++) {
+            for (int b = -RAIO; b <= RAIO; b++) {
+                BlockPos p = switch (eixo) {
+                    case Y -> centro.offset(a, 0, b);
+                    case X -> centro.offset(0, a, b);
+                    case Z -> centro.offset(a, b, 0);
+                };
+                if (!level.getBlockState(p).isAir()) blocos.add(p);
             }
         }
         if (blocos.isEmpty()) {
@@ -105,7 +87,7 @@ public class Demolicao implements ClientModInitializer {
         });
 
         Tunel3x3Client.quebrar(blocos);
-        Tunel3x3Client.avisar(mc, "Quebrando " + blocos.size() + " blocos... (X cancela)");
+        Tunel3x3Client.avisar(mc, "Quebrando 5x5... (X cancela)");
     }
 
     private static BlockPos mirado(Minecraft mc) {
